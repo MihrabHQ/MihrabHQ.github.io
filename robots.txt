@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mihrabhq.github.io/mihrab-methods/sitemap.xml
