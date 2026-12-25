@@ -4,8 +4,8 @@ name: Publish
 #
 # Every hour it asks MihrabHQ/Mihrab for its latest release. When that tag is
 # not the one this site was built from (version.txt), it checks the tag out,
-# builds the web app (`npx webpack --mode production --env web` in desktop/),
-# and assembles the site with that tag's own desktop/scripts/build-web.js —
+# builds the web app (Rspack, or Webpack for a release that has it, in desktop/),
+# and assembles the site with that tag's own desktop/scripts/build-web —
 # reusing the muṣḥaf, tajwīd, riwāyāt and word timings this site already
 # serves from files/, which change with the data, not with a release. Then it
 # commits the result here and asks Pages to build it.
@@ -71,7 +71,9 @@ jobs:
           served=$(gh api "repos/${{ github.repository }}/contents/version.txt" --jq .content 2>/dev/null | base64 -d 2>/dev/null | tr -d '[:space:]' || true)
           echo "latest: $ref; served: ${served:-unknown}"
           # A release from before Mihrab Web has nothing to build it with.
-          if ! gh api "repos/$SOURCE/contents/desktop/scripts/build-web.js?ref=$ref" --silent 2>/dev/null; then
+          # (The script that assembles the site was JavaScript up to 2.47 and is TypeScript after it.)
+          if ! gh api "repos/$SOURCE/contents/desktop/scripts/build-web.ts?ref=$ref" --silent 2>/dev/null &&
+             ! gh api "repos/$SOURCE/contents/desktop/scripts/build-web.js?ref=$ref" --silent 2>/dev/null; then
             echo "$ref predates Mihrab Web: the site stays as it is."
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -110,7 +112,7 @@ jobs:
 
       - name: Dependencies
         env:
-          # The web app needs webpack, not Electron's binary.
+          # The web app needs the bundler, not Electron's binary.
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: |
           (cd mihrab && npm ci --no-audit)
@@ -118,9 +120,13 @@ jobs:
 
       - name: Build the web app
         working-directory: mihrab/desktop
-        run: npm run bundle && npx webpack --mode production --env web
+        # Rspack from the release after 2.47; Webpack before it.
+        run: |
+          npm run bundle
+          if [ -f rspack.config.js ]; then npx rspack build --mode production --env web
+          else npx webpack --mode production --env web; fi
 
-      # build-web.js reads the Qur'an's files from an app profile and empties
+      # build-web reads the Qur'an's files from an app profile and empties
       # the site folder before it writes; this site's own files/ is that
       # profile, moved out of the way first. Its own .github goes aside too.
       - name: Assemble the site
@@ -128,7 +134,8 @@ jobs:
           profile="$RUNNER_TEMP/profile"; mkdir -p "$profile"
           mv site/files/Documents "$profile/Documents"
           cp -r site/.github "$RUNNER_TEMP/keep-github"
-          node mihrab/desktop/scripts/build-web.js --profile "$profile" --out "$GITHUB_WORKSPACE/site"
+          build=$(ls mihrab/desktop/scripts/build-web.ts mihrab/desktop/scripts/build-web.js 2>/dev/null | head -1)
+          node "$build" --profile "$profile" --out "$GITHUB_WORKSPACE/site"
           rm -rf site/.github && cp -r "$RUNNER_TEMP/keep-github" site/.github
           echo "$REF" > site/version.txt
           test -s site/index.html && test -s site/files/index.json
