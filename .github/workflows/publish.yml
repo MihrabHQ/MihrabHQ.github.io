@@ -158,5 +158,14 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -q -m "Mihrab Web $REF"
           git push -q origin HEAD:main
-          # A push by this token starts no Pages build on its own: ask for one.
+          # The push starts a Pages build by itself. Asked for a second one in the same moment, Pages
+          # cancels one of the two, and the release's commit stands red with the site published well
+          # (every release from 2.36.0 to 3.1.0). So one is asked for only where none has started.
+          sha=$(git rev-parse HEAD)
+          for _ in 1 2 3 4 5 6 7 8 9; do
+            sleep 10
+            n=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=$sha&event=dynamic" -q .total_count || echo 0)
+            [ "${n:-0}" -gt 0 ] && { echo "Pages is building $sha."; exit 0; }
+          done
+          echo "No Pages build for $sha after a minute and a half: asking for one."
           gh api -X POST "repos/${{ github.repository }}/pages/builds" --silent
